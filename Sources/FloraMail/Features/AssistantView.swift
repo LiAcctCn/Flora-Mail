@@ -14,74 +14,127 @@ struct AssistantView: View {
     @State private var revision = UUID()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Label("Mail assistant", systemImage: "sparkle.magnifyingglass").font(.title2.weight(.semibold))
-                Spacer()
-                if !embedded { Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
-            }
-            Text("Ask about cached mail in \(model.intelligenceScopeLabel). Answers cite original messages. Calendar and Contacts are not included in model requests.")
-                .font(.callout).foregroundStyle(.secondary)
-            HStack {
-                TextField("What changed about the project meeting?", text: $query).textFieldStyle(.roundedBorder).onSubmit(search)
-                Button(model.aiEnabled ? "Ask" : "Find", action: search)
-                    .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
-                if busy { Button("Cancel", action: cancel) }
-            }
-            HStack {
-                ForEach(["Reply", "Assignment deadline", "Project meeting"], id: \.self) { prompt in
-                    Button(prompt) { query = prompt; search() }.controlSize(.small).disabled(busy)
+        VStack(alignment: .leading, spacing: 16) {
+            FloraSheetHeader("Mail assistant", systemImage: "sparkle.magnifyingglass",
+                             onDone: embedded ? nil : { dismiss() })
+            Text("Search saved mail in \(model.intelligenceScopeLabel), excluding Trash.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                TextField(model.aiEnabled ? "Ask about your mail" : "Sender, subject or topic", text: $query)
+                    .textFieldStyle(.roundedBorder).accessibilityLabel("Search saved mail")
+                    .onSubmit(search).disabled(busy)
+                if busy {
+                    Button("Cancel", action: cancel)
+                } else {
+                    Button(model.aiEnabled ? "Ask" : "Find", action: search)
+                        .floraPrimaryAction()
+                        .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-            }
-            if busy { HStack { ProgressView().controlSize(.small); Text("Searching scoped mail…").font(.caption) } }
-            if let error { Text(error).font(.callout).foregroundStyle(.secondary) }
+            }.floraControls()
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let result {
-                        if let notice = result.notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
-                        if let answer = result.answer {
-                            Label("\(answer.provider) · Generated answer", systemImage: "sparkles").font(.caption).foregroundStyle(.secondary)
-                            ForEach(Array(answer.claims.enumerated()), id: \.offset) { _, claim in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text(claim.text).textSelection(.enabled)
-                                    ForEach(Array(claim.citations.enumerated()), id: \.offset) { _, citation in
-                                        Button {
-                                            model.openMessage(citation.messageID)
-                                            if !embedded { dismiss() }
-                                        } label: {
-                                            Label("“\(citation.quote)”", systemImage: "doc.text.magnifyingglass")
-                                                .font(.caption).multilineTextAlignment(.leading)
-                                        }.buttonStyle(.link)
-                                    }
-                                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
-                            }
+                VStack(alignment: .leading, spacing: 20) {
+                    if busy {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            Text("Searching saved mail…").foregroundStyle(.secondary)
                         }
-                        if result.sources.isEmpty {
-                            EmptyMailView(title: "No matching messages", message: "Try a sender, subject or topic in this account scope.", icon: "magnifyingglass")
-                        } else {
-                            Text("Original sources").font(.headline)
-                            ForEach(result.sources, id: \.messageID) { source in
-                                Button {
-                                    model.openMessage(source.messageID)
-                                    if !embedded { dismiss() }
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(source.subject).font(.headline)
-                                        Text(source.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                                    }.padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                            }
+                    } else {
+                        if let error {
+                            Label(error, systemImage: "exclamationmark.circle")
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let result { results(result) }
+                        suggestions
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+            }
+            Label(model.aiEnabled
+                  ? "Read-only. \(model.aiLabel) uses mail excerpts and excludes Calendar and Contacts."
+                  : "Read-only. AI is off, so searches use text matching.",
+                  systemImage: "lock")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: 720, maxHeight: .infinity, alignment: .topLeading)
+        .padding(FloraUI.sheetPadding)
+        .frame(minWidth: embedded ? nil : 360, idealWidth: 680, maxWidth: .infinity,
+               minHeight: embedded ? nil : 380, idealHeight: 620, maxHeight: .infinity)
+        .background(embedded ? Color.floraSurface : Color(nsColor: .windowBackgroundColor))
+        .onDisappear { cancel() }
+        .onChange(of: model.aiRequestIdentity) { _, _ in cancel(); result = nil; error = nil }
+    }
+
+    private var suggestions: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionEyebrow(title: "Try a search").padding(.bottom, 4)
+            ForEach(["Reply", "Assignment deadline", "Project meeting"], id: \.self) { prompt in
+                Button { query = prompt; search() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Color.floraAccent)
+                        Text(prompt)
+                        Spacer()
+                        Image(systemName: "arrow.up.right").foregroundStyle(.secondary).font(.caption)
+                    }.padding(.vertical, 10).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func results(_ result: MailAssistantResult) -> some View {
+        if result.sources.isEmpty {
+            EmptyMailView(title: "No matching messages", message: "Try fewer words or a sender’s name.", icon: "magnifyingglass")
+        } else {
+            if let answer = result.answer {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(answer.provider, systemImage: "sparkles").font(.headline).foregroundStyle(Color.floraAccent)
+                    Text("Answers use up to \(MailIntelligenceService.maximumSources) excerpts. Open the original messages to verify details.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                ForEach(Array(answer.claims.enumerated()), id: \.offset) { _, claim in
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(claim.text).lineSpacing(3).textSelection(.enabled)
+                        ForEach(claim.citations, id: \.self) { citation in
+                            // Extractive answers already show the full quote above.
+                            let subject = result.sources.first { $0.id == citation.messageID }?.subject ?? ""
+                            let title = subject.isEmpty ? "Open original" : subject
+                            Button { open(citation.messageID) } label: {
+                                Label(citation.quote == claim.text ? title : "“\(citation.quote)”",
+                                      systemImage: "doc.text.magnifyingglass")
+                                    .font(.callout).multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }.buttonStyle(.plain).foregroundStyle(Color.floraAccent).help("Open original message")
                         }
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else if model.aiEnabled, let notice = result.notice {
+                Text(notice).foregroundStyle(.secondary)
             }
-            Text("Read-only · Model output is a suggestion. Verify claims in the cited original.")
-                .font(.caption).foregroundStyle(.secondary)
-        }.padding(24)
-            .frame(minWidth: 550, idealWidth: 680, maxWidth: .infinity, minHeight: 500, idealHeight: 620, maxHeight: .infinity)
-            .onDisappear { cancel() }
-            .onChange(of: model.aiRequestIdentity) { _, _ in cancel(); result = nil }
+            let citedIDs = Set(result.answer?.claims.flatMap(\.citations).map(\.messageID) ?? [])
+            VStack(alignment: .leading, spacing: 10) {
+                SectionEyebrow(title: result.answer == nil ? "Matching messages" : "Original messages")
+                ForEach(result.sources) { source in
+                    Divider()
+                    Button { open(source.id) } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(source.sender.name.isEmpty ? source.sender.email : source.sender.name).lineLimit(1)
+                                Spacer()
+                                Text(source.date, style: .date).fixedSize()
+                            }.foregroundStyle(.secondary).font(.callout)
+                            Text(source.subject.isEmpty ? "No subject" : source.subject).font(.headline).lineLimit(2)
+                            if !citedIDs.contains(source.id) {
+                                Text(source.excerpt).lineLimit(3).foregroundStyle(.secondary)
+                            }
+                        }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func open(_ messageID: UUID) {
+        model.openMessage(messageID)
+        if !embedded { dismiss() }
     }
 
     private func cancel() {
@@ -94,6 +147,7 @@ struct AssistantView: View {
         let token = UUID(); revision = token
         busy = true; result = nil; error = nil
         request = Task { @MainActor in
+            defer { if revision == token { busy = false } }
             do {
                 let value = try await model.assistantAnswer(text)
                 try Task.checkCancellation()
@@ -103,7 +157,6 @@ struct AssistantView: View {
                 guard revision == token else { return }
                 self.error = error.localizedDescription
             }
-            if revision == token { busy = false }
         }
     }
 }

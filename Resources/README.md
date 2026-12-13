@@ -1,18 +1,16 @@
 # Application icon
 
-`FloraMail.icns` is the unchanged Main / teal application icon supplied in
-`Flora-Mail-macOS-Icons.zip`, at `flora-mail-icon/main/FloraMail.icns`.
-The alternate Midnight artwork is not bundled.
-
-Source ZIP SHA-256:
-`82206f408e7017ed8bef38440b4558d80d939e183cfed98bbbeeffe49f95268b`
+The app and sidebar share `FloraMail.icns`. The supplied originals are
+in [Icons](Icons/). The 16, 32, 256 and 512 pixel PNGs are used directly.
+The remaining 64, 128 and 1024 pixel representations are rendered from
+`flora-mail.svg` in sRGB. The icon set is packaged with macOS `iconutil`
+at 16, 32, 128, 256 and 512 points, each at 1x and 2x.
 
 Bundled ICNS SHA-256:
-`998c28eff8ee7ebd374763fdaedbf6b1945459054b187efd4a76c13122d95081`
+`5b6e9342480d236d4a354e6a2cdbbd359b6b2cacc888f33407eac5ea5b9df892`
 
-The supplied ICNS contains the ten standard macOS icon representations:
-16, 32, 128, 256 and 512 points at 1x and 2x, covering 16 through 1024 pixels.
-Its transparency, proportions and artwork are preserved without conversion.
+The original teal icon from `Flora-Mail-macOS-Icons.zip` is preserved in
+Git at `6189fdb:Resources/FloraMail.icns`.
 
 `Scripts/Info.plist` declares `CFBundleIconFile`. Both Debug and Release runs of
 `Scripts/build-app.sh` copy the declared resource into the application's

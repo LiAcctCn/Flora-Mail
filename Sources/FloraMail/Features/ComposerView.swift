@@ -11,6 +11,7 @@ struct ComposerView: View {
     @State private var recipient: String
     @State private var cc: String
     @State private var bcc: String
+    @State private var showCopies = false
     @State private var attachments: [DraftAttachment]
     @State private var importingAttachments = false
     @State private var importing = false
@@ -50,6 +51,7 @@ struct ComposerView: View {
         _recipient = State(initialValue: draft.to)
         _cc = State(initialValue: draft.cc)
         _bcc = State(initialValue: draft.bcc)
+        _showCopies = State(initialValue: !draft.cc.isEmpty || !draft.bcc.isEmpty)
         _attachments = State(initialValue: draft.attachments)
         _subject = State(initialValue: draft.subject)
         _bodyText = State(initialValue: draft.body)
@@ -66,16 +68,23 @@ struct ComposerView: View {
         model.draftHasUnsavedChanges(editedDraft)
     }
 
-    private var recipientIsValid: Bool {
+    private var recipientIssue: String? {
         do {
             let all = try OutgoingMIMEComposer.addresses(recipient) + OutgoingMIMEComposer.addresses(cc) + OutgoingMIMEComposer.addresses(bcc)
-            return !all.isEmpty && all.count <= 100
-        } catch { return false }
+            if all.isEmpty { return "Add a recipient to send." }
+            return all.count > 100 ? "Use up to 100 recipients in total." : nil
+        } catch { return "Check the addresses and separate them with commas." }
+    }
+
+    private var missingContent: String? {
+        if let recipientIssue { return recipientIssue }
+        if subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Add a subject to send." }
+        if bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write a message to send." }
+        return nil
     }
 
     private var canSend: Bool {
-        !submissionAcknowledged && model.canSend(editedDraft) && recipientIsValid && !importing && !subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !submissionAcknowledged && model.canSend(editedDraft) && !importing && missingContent == nil
     }
 
     private var draftStatus: String {
@@ -84,114 +93,50 @@ struct ComposerView: View {
         if saved.deliveryState == .outcomeUnknown || saved.draftSyncStatus == .outcomeUnknown { return "Outcome unknown · Review Activity" }
         if saved.deliveryState == .sending { return "Submitting…" }
         if saved.deliveryState == .sent { return "Submitted to mail service" }
-        return saved.draftSyncStatus == .synced ? "Draft synchronized" : "Local draft"
+        if isDirty { return "Unsaved changes" }
+        return saved.draftSyncStatus == .synced ? "Draft synced" : "Local draft"
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            VStack(spacing: 12) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("To").foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-                    TextField("alex@example.com", text: $recipient)
-                        .textFieldStyle(.plain)
-                        .focused($focusedField, equals: .recipient)
-                        .accessibilityLabel("To")
-                }
-                HStack(spacing: 12) {
-                    Text("Cc").foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-                    TextField("Additional recipients", text: $cc).textFieldStyle(.plain).accessibilityLabel("Cc")
-                }
-                HStack(spacing: 12) {
-                    Text("Bcc").foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-                    TextField("Hidden recipients", text: $bcc).textFieldStyle(.plain).accessibilityLabel("Bcc")
-                }
-                Divider()
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("Subject").foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-                    TextField("Subject", text: $subject)
-                        .textFieldStyle(.plain)
-                        .focused($focusedField, equals: .subject)
-                        .accessibilityLabel("Subject")
-                }
-            }
-            .padding(20)
-            .disabled(submissionAcknowledged)
-            Divider()
-            HStack {
-                Button { importingAttachments = true } label: { Label("Attach Files…", systemImage: "paperclip") }.disabled(importing || submissionAcknowledged)
-                if importing { ProgressView().controlSize(.small) }
-                Text("Up to 2 MiB per file · 8 MiB total").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-            }.padding(.horizontal, 20).padding(.vertical, 8)
-            if !attachments.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(attachments) { file in
-                            HStack {
-                                Text(file.name).font(.caption)
-                                Button { attachments.removeAll { $0.id == file.id } } label: { Image(systemName: "xmark.circle") }.buttonStyle(.plain).help("Remove \(file.name)")
-                                    .disabled(submissionAcknowledged)
-                            }.padding(6).background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+            GeometryReader { space in
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            addressFields
+                            Divider()
+                            messageEditor
+                            attachmentBar
+                            if model.state.preferences.researchMode == .hybrid {
+                                Divider()
+                                writingAssistance
+                            }
+                            if let acceptedRewrite, bodyText == acceptedRewrite.after {
+                                Button("Undo Rewrite") {
+                                    bodyText = acceptedRewrite.before
+                                    self.acceptedRewrite = nil
+                                    model.recordResearch(.undo)
+                                }
+                                .disabled(submissionAcknowledged)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, FloraUI.sheetPadding).padding(.bottom, 12)
+                            }
                         }
+                        .floraControls(.regular)
+                        .frame(minHeight: space.size.height)
                     }
-                }.padding(.horizontal, 20).frame(height: 38)
-            }
-            TextEditor(text: $bodyText)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .padding(14)
-                .frame(minHeight: 160, maxHeight: .infinity)
-                .focused($focusedField, equals: .body)
-                .accessibilityLabel("Message body")
-                .accessibilityIdentifier("composerBody")
-                .disabled(submissionAcknowledged)
-            Divider()
-            if model.state.preferences.researchMode == .hybrid {
-            writingTools.disabled(submissionAcknowledged)
-            if isRewriting {
-                Text(model.state.preferences.aiMode == .local ? "Generating a preview on this Mac. You can keep editing." : "Preparing a Demo AI preview. You can keep editing.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.bottom, 12)
-            }
-            if let preview = rewritePreview {
-                previewSection(preview)
-            } else if let rewriteError {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(rewriteError, systemImage: "exclamationmark.circle")
-                        .font(.caption).foregroundStyle(.secondary)
-                    HStack {
-                        Button("Retry") { generateRewrite() }.controlSize(.small).disabled(submissionAcknowledged)
-                        if model.state.preferences.aiMode == .local {
-                            SettingsLink { Text("Configure Local AI") }.controlSize(.small)
-                        }
+                    .onChange(of: isRewriting) { _, generating in
+                        if !generating { scroll.scrollTo("writingAssistance", anchor: .bottom) }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20).padding(.bottom, 14)
-            } else if rewriteCancelled {
-                Text("Writing request cancelled. Your draft is unchanged.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20).padding(.bottom, 14)
             }
-            }
-            if let acceptedRewrite, bodyText == acceptedRewrite.after {
-                HStack {
-                    Button("Undo Rewrite") {
-                        bodyText = acceptedRewrite.before
-                        self.acceptedRewrite = nil
-                        model.recordResearch(.undo)
-                    }.controlSize(.small).disabled(submissionAcknowledged)
-                    Spacer()
-                }.padding(.horizontal, 20).padding(.bottom, 12)
-            }
+            .background(Color.floraSurface)
             Divider()
             footer
         }
-        .frame(minWidth: 640, idealWidth: 740, minHeight: 650, idealHeight: 760)
+        .frame(minWidth: 360, idealWidth: 680, minHeight: 440, idealHeight: 640)
         .background(Color(nsColor: .windowBackgroundColor))
         .interactiveDismissDisabled(isDirty)
         .useApplicationTerminationPolicy()
@@ -264,30 +209,146 @@ struct ComposerView: View {
     }
 
     private var header: some View {
-        HStack {
-            Text(draft.replyToMessageID == nil ? "New Message" : "Reply")
-                .font(.headline)
-            Spacer()
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(model.state.accounts.first { $0.id == draft.accountID }?.address.email ?? "Local draft")
-                Text(draftStatus)
-            }.font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            FloraSheetHeader(draft.replyToMessageID == nil ? "New Message" : "Reply",
+                             systemImage: draft.replyToMessageID == nil ? "square.and.pencil" : "arrowshape.turn.up.left")
+                .fixedSize()
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 2) {
+                if let address = model.state.accounts.first(where: { $0.id == draft.accountID })?.address.email {
+                    Text(address).lineLimit(1).truncationMode(.middle).help(address)
+                }
+                Text(draftStatus).font(.callout).foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.trailing)
         }
-        .padding(.horizontal, 20).padding(.vertical, 16)
+        .padding(FloraUI.sheetPadding)
+    }
+
+    private var addressFields: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Text("To").frame(width: 50, alignment: .leading)
+                TextField("Email addresses", text: $recipient)
+                    .focused($focusedField, equals: .recipient)
+                    .accessibilityLabel("To")
+                if cc.isEmpty && bcc.isEmpty {
+                    Button(showCopies ? "Hide Cc, Bcc" : "Cc, Bcc") { showCopies.toggle() }
+                        .buttonStyle(.link).font(.callout).fixedSize()
+                }
+            }
+            if showCopies {
+                HStack(spacing: 10) {
+                    Text("Cc").frame(width: 50, alignment: .leading)
+                    TextField("Additional recipients", text: $cc).accessibilityLabel("Cc")
+                }
+                HStack(spacing: 10) {
+                    Text("Bcc").frame(width: 50, alignment: .leading)
+                    TextField("Hidden recipients", text: $bcc).accessibilityLabel("Bcc")
+                }
+            }
+            Divider()
+            HStack(spacing: 10) {
+                Text("Subject").frame(width: 50, alignment: .leading)
+                TextField("Add a subject", text: $subject)
+                    .font(.body.weight(.medium))
+                    .focused($focusedField, equals: .subject)
+                    .accessibilityLabel("Subject")
+            }
+        }
+        .textFieldStyle(.plain)
+        .padding(.horizontal, FloraUI.sheetPadding).padding(.vertical, 12)
+        .disabled(submissionAcknowledged)
+    }
+
+    private var messageEditor: some View {
+        TextEditor(text: $bodyText)
+            .font(.system(size: 14))
+            .lineSpacing(3)
+            .scrollContentBackground(.hidden)
+            .overlay(alignment: .topLeading) {
+                if bodyText.isEmpty {
+                    Text("Write your message…").font(.system(size: 14)).foregroundStyle(.tertiary)
+                        .padding(.leading, 5).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, FloraUI.sheetPadding - 5).padding(.vertical, 12)
+            .frame(minHeight: 128, maxHeight: .infinity)
+            .focused($focusedField, equals: .body)
+            .accessibilityLabel("Message body")
+            .accessibilityIdentifier("composerBody")
+            .disabled(submissionAcknowledged)
+    }
+
+    private var attachmentBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button { importingAttachments = true } label: { Label("Attach Files…", systemImage: "paperclip") }
+                    .disabled(importing || submissionAcknowledged)
+                if importing { ProgressView().controlSize(.small) }
+                Text("2 MiB per file · 8 MiB total").font(.callout).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            if !attachments.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(attachments) { file in
+                            HStack(spacing: 6) {
+                                Text(file.name).font(.callout).lineLimit(1).truncationMode(.middle)
+                                    .frame(maxWidth: 200).help(file.name)
+                                Button { attachments.removeAll { $0.id == file.id } } label: { Image(systemName: "xmark.circle") }
+                                    .buttonStyle(.plain).help("Remove \(file.name)")
+                                    .accessibilityLabel("Remove \(file.name)")
+                                    .disabled(submissionAcknowledged)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Color.floraTint, in: FloraUI.controlShape)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, FloraUI.sheetPadding).padding(.bottom, 12)
+    }
+
+    private var writingAssistance: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            writingTools.disabled(submissionAcknowledged)
+            if isRewriting {
+                Text(model.state.preferences.aiMode == .local ? "Generating a preview on this Mac. You can keep editing." : "Preparing a Demo AI preview. You can keep editing.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if let preview = rewritePreview {
+                previewSection(preview)
+            } else if let rewriteError {
+                Label(rewriteError, systemImage: "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Retry") { generateRewrite() }.disabled(submissionAcknowledged)
+                    if model.state.preferences.aiMode == .local {
+                        SettingsLink { Text("Configure Local AI") }
+                    }
+                }
+            } else if rewriteCancelled {
+                Text("Preview cancelled. Your draft is unchanged.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, FloraUI.sheetPadding).padding(.vertical, 12)
+        .id("writingAssistance")
     }
 
     private var writingTools: some View {
-        HStack(spacing: 10) {
-            Label("Writing Tools", systemImage: "pencil.line")
-                .font(.subheadline.weight(.medium))
+        HStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                Label("Writing Tools", systemImage: "pencil.line").font(.body.weight(.medium))
+                Image(systemName: "pencil.line").accessibilityLabel("Writing Tools")
+            }
+            .foregroundStyle(Color.floraAccent)
             Picker("Writing style", selection: $selectedTool) {
                 ForEach(WritingTool.allCases) { tool in Text(tool.rawValue).tag(tool) }
             }
-            .labelsHidden().frame(width: 136)
+            .labelsHidden().frame(width: 128)
             .disabled(!model.aiEnabled || isRewriting)
-            Button("Preview") { generateRewrite() }
-                .disabled(!model.aiEnabled || isRewriting || bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("previewRewrite")
             if isRewriting {
                 ProgressView().controlSize(.small)
                 Button("Cancel") {
@@ -296,96 +357,144 @@ struct ComposerView: View {
                     isRewriting = false
                     rewriteCancelled = true
                 }
-                .controlSize(.small)
+            } else {
+                Button("Preview") { generateRewrite() }
+                    .disabled(!model.aiEnabled || bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("previewRewrite")
             }
             Spacer(minLength: 0)
             if !model.aiEnabled {
-                Text("AI is off").font(.caption).foregroundStyle(.secondary)
+                Text("AI is off").font(.callout).foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 14)
     }
 
     private func previewSection(_ preview: RewritePreview) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("\(preview.tool.rawValue) preview").font(.subheadline.weight(.medium))
+                Text("\(preview.tool.rawValue) preview").font(.body.weight(.medium))
                 Spacer()
-                Text("\(preview.providerLabel) · Generated")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Generated by \(preview.providerLabel)")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             ScrollView {
                 Text(preview.text)
-                    .font(.body).lineSpacing(4).textSelection(.enabled)
+                    .font(.system(size: 14)).lineSpacing(3).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
+                    .padding(12)
             }
-            .frame(minHeight: 80, idealHeight: 130, maxHeight: 180)
-            .background(Color.floraAccent.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-            HStack(spacing: 10) {
+            .frame(height: 112)
+            .background(Color.floraTint, in: FloraUI.panelShape)
+            if bodyText != preview.source {
+                Text("Your message changed. Select Preview again to update the suggestion.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if !model.canAcceptAISuggestions {
+                Text("Level 1 allows previews only. Change the assistance level to apply a suggestion.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
                 Button("Replace") { acceptRewrite(preview, insert: false) }
                     .disabled(!canAccept(preview))
                     .accessibilityIdentifier("acceptRewrite")
                 Button("Insert Below") { acceptRewrite(preview, insert: true) }
                     .disabled(!canAccept(preview))
                 Button("Cancel") { rewritePreview = nil; model.recordResearch(.aiRejected) }
-                Spacer()
-                if bodyText != preview.source {
-                    Text("Message changed. Generate a new preview.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text(model.canAcceptAISuggestions ? "Review before applying." : "Level 1 previews only. Change assistance level to accept.").font(.caption).foregroundStyle(.secondary)
-                }
+                    .accessibilityLabel("Cancel preview")
             }
         }
-        .padding(.horizontal, 20).padding(.bottom, 16)
         .accessibilityIdentifier("rewritePreview")
+    }
+
+    private var deliveryNote: String {
+        if model.canSendDemo(editedDraft) { return "Demo only. No email leaves this Mac." }
+        if model.canSend(editedDraft) { return "Real email. You’ll review it before sending." }
+        return "Save locally. Check account access or Activity before sending."
     }
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let recoveryError = model.editorRecoveryError {
-                Label(recoveryError, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.secondary)
+            if let recoveryError = model.editorRecoveryError, recoveryError != actionError {
+                Label(recoveryError, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.secondary)
             }
             if let actionError {
                 Label(actionError, systemImage: "exclamationmark.circle")
                     .font(.callout).foregroundStyle(.red)
             }
-            HStack(spacing: 12) {
-                Button(submissionAcknowledged ? "Close" : "Cancel") {
-                    if isDirty && !submissionAcknowledged { showDiscardConfirmation = true } else { closeWithoutSaving() }
+            if !submissionAcknowledged { deliveryHints }
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                GlassEffectContainer(spacing: 6) {
+                    footerActions(primary: .glassProminent)
+                        .buttonStyle(.glass)
+                        .tint(nil as Color?)
                 }
-                .keyboardShortcut(.cancelAction)
-                Button("Save Draft") { saveAndClose() }
-                    .keyboardShortcut("s", modifiers: .command)
-                    .disabled(submissionAcknowledged)
-                if model.state.accounts.first(where: { $0.id == draft.accountID })?.isRemote == true {
-                    Button("Sync Draft") { prepareRemote(send: false) }.disabled(submissionAcknowledged || !model.canSend(editedDraft) || importing)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(model.canSendDemo(editedDraft) ? "Nothing leaves this Mac." : (model.canSend(editedDraft) ? "Real mail · Confirmation required." : "Save locally; review account access or Activity to send.")).font(.caption).foregroundStyle(.secondary)
-                    if !recipient.isEmpty && !recipientIsValid {
-                        Text("Enter valid email addresses, separated by commas.")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    } else if subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("Add a subject to send.").font(.caption2).foregroundStyle(.secondary)
-                    } else if bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("Add a message body to send.").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                Button(model.canSendDemo(editedDraft) ? "Send Demo" : "Send") {
-                    actionError = nil
-                    if model.canSendDemo(editedDraft) { sendPreview = editedDraft }
-                    else { prepareRemote(send: true) }
-                }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.floraAccent)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(!canSend)
+            } else {
+                footerActions(primary: .borderedProminent)
+            }
+            #else
+            footerActions(primary: .borderedProminent)
+            #endif
+        }
+        .padding(.horizontal, FloraUI.sheetPadding).padding(.vertical, 12)
+    }
+
+    private func footerActions(primary: some PrimitiveButtonStyle) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                closeButton
+                draftButtons
+                Spacer(minLength: 0)
+                sendButton.buttonStyle(primary)
+            }
+            VStack(spacing: 8) {
+                HStack { draftButtons; Spacer() }
+                HStack { closeButton; Spacer(); sendButton.buttonStyle(primary) }
             }
         }
-        .padding(20)
+        .floraBarControls()
+    }
+
+    private var deliveryHints: some View {
+        let note = Text(deliveryNote)
+        return Group {
+            if let missingContent {
+                ViewThatFits(in: .horizontal) {
+                    HStack { note; Spacer(); Text(missingContent) }
+                    VStack(alignment: .leading, spacing: 3) { note; Text(missingContent) }
+                }
+            } else {
+                note
+            }
+        }
+        .font(.callout).foregroundStyle(.secondary)
+    }
+
+    private var closeButton: some View {
+        Button(submissionAcknowledged ? "Close" : "Cancel") {
+            if isDirty && !submissionAcknowledged { showDiscardConfirmation = true } else { closeWithoutSaving() }
+        }
+        .keyboardShortcut(.cancelAction)
+    }
+
+    @ViewBuilder private var draftButtons: some View {
+        Button("Save Draft") { saveAndClose() }
+            .keyboardShortcut("s", modifiers: .command)
+            .disabled(submissionAcknowledged)
+        if model.state.accounts.first(where: { $0.id == draft.accountID })?.isRemote == true {
+            Button("Sync Draft") { prepareRemote(send: false) }
+                .disabled(submissionAcknowledged || !model.canSend(editedDraft) || importing)
+        }
+    }
+
+    private var sendButton: some View {
+        Button(model.canSendDemo(editedDraft) ? "Send Demo" : "Send") {
+            actionError = nil
+            if model.canSendDemo(editedDraft) { sendPreview = editedDraft }
+            else { prepareRemote(send: true) }
+        }
+        .tint(Color.floraAction)
+        .keyboardShortcut(.return, modifiers: .command)
+        .disabled(!canSend)
     }
 
     private func prepareRemote(send: Bool) {
@@ -474,45 +583,60 @@ private struct DemoSendConfirmation: View {
     @State private var sendError: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("Send this demo message?", systemImage: "paperplane")
-                .font(.title3.weight(.semibold))
-            Text("This adds a message to the local Sent folder. No email is delivered and nothing leaves this app.")
+        VStack(alignment: .leading, spacing: 12) {
+            FloraSheetHeader("Send this demo message?", systemImage: "paperplane")
+            Text("A copy will appear in Sent on this Mac. No email will be delivered.")
                 .foregroundStyle(.secondary)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                GridRow { Text("To").foregroundStyle(.secondary); Text(draft.to).textSelection(.enabled) }
-                if !draft.cc.isEmpty { GridRow { Text("Cc").foregroundStyle(.secondary); Text(draft.cc).textSelection(.enabled) } }
-                if !draft.bcc.isEmpty { GridRow { Text("Bcc").foregroundStyle(.secondary); Text(draft.bcc).textSelection(.enabled) } }
-                GridRow { Text("Subject").foregroundStyle(.secondary); Text(draft.subject.isEmpty ? "(No subject)" : draft.subject).textSelection(.enabled) }
-            }
-            ForEach(draft.attachments) { file in Text(file.name).font(.caption) }
             Divider()
             ScrollView {
-                Text(draft.body).lineSpacing(4).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 12) {
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                        if !draft.to.isEmpty { GridRow { Text("To").foregroundStyle(.secondary); Text(draft.to) } }
+                        if !draft.cc.isEmpty { GridRow { Text("Cc").foregroundStyle(.secondary); Text(draft.cc) } }
+                        if !draft.bcc.isEmpty { GridRow { Text("Bcc").foregroundStyle(.secondary); Text(draft.bcc) } }
+                        GridRow { Text("Subject").foregroundStyle(.secondary); Text(draft.subject).fontWeight(.medium) }
+                    }
+                    ForEach(draft.attachments) { file in
+                        Label(file.name, systemImage: "paperclip").font(.callout)
+                    }
+                    Divider()
+                    Text(draft.body).font(.system(size: 14)).lineSpacing(3)
+                }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(minHeight: 150, idealHeight: 240, maxHeight: 320)
+            .frame(minHeight: 150, idealHeight: 280, maxHeight: 400)
+            Divider()
             if let sendError {
                 Label(sendError, systemImage: "exclamationmark.circle")
                     .font(.callout).foregroundStyle(.red)
             }
-            HStack {
-                Button("Keep Editing") { dismiss() }.keyboardShortcut(.cancelAction)
-                    .disabled(isSending)
-                Spacer()
-                Button("Confirm Demo Send") {
-                    guard !isSending else { return }
-                    isSending = true
-                    sendError = onSend()
-                    if sendError != nil { isSending = false }
-                }
-                    .buttonStyle(.borderedProminent).tint(Color.floraAccent)
-                    .disabled(isSending)
-                    .accessibilityIdentifier("confirmDemoSend")
+            ViewThatFits(in: .horizontal) {
+                HStack { editButton; Spacer(); confirmButton }
+                VStack(alignment: .trailing, spacing: 8) { confirmButton; editButton }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            .floraControls()
         }
-        .padding(24)
-        .frame(width: 540)
+        .padding(FloraUI.sheetPadding)
+        .frame(minWidth: 360, idealWidth: 540)
         .useApplicationTerminationPolicy()
+    }
+
+    private var editButton: some View {
+        Button("Keep Editing") { dismiss() }.keyboardShortcut(.cancelAction)
+            .disabled(isSending)
+    }
+
+    private var confirmButton: some View {
+        Button("Confirm Demo Send") {
+            guard !isSending else { return }
+            isSending = true
+            sendError = onSend()
+            if sendError != nil { isSending = false }
+        }
+        .floraPrimaryAction()
+        .disabled(isSending)
+        .accessibilityIdentifier("confirmDemoSend")
     }
 }

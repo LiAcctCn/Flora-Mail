@@ -62,34 +62,38 @@ struct FloraMailApp: App {
     var body: some Scene {
         WindowGroup("Flora Mail", id: "main") {
             AppShell().environment(model).tint(.floraAccent)
-                .frame(minWidth: 1040, minHeight: 680)
+                .frame(minWidth: 360, minHeight: 460)
                 .onAppear { appDelegate.model = model }
         }
         .defaultSize(width: 1320, height: 850)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Message") { model.compose() }.keyboardShortcut("n").disabled(!model.canCompose)
+                Button("New Message", systemImage: "square.and.pencil") { model.compose() }.keyboardShortcut("n").disabled(!model.canCompose)
             }
             CommandMenu("Message") {
-                Button("Reply") { if let message = model.selectedMessage { model.compose(replyTo: message) } }
+                Button("Reply", systemImage: "arrowshape.turn.up.left") { if let message = model.selectedMessage { model.compose(replyTo: message) } }
                     .keyboardShortcut("r").disabled(model.selectedMessage == nil)
-                Button("Forward") { if let message = model.selectedMessage { model.compose(replyTo: message, forward: true) } }
+                Button("Forward", systemImage: "arrowshape.turn.up.right") { if let message = model.selectedMessage { model.compose(replyTo: message, forward: true) } }
                     .keyboardShortcut("f", modifiers: [.command, .shift]).disabled(model.selectedMessage == nil)
                 Divider()
-                Button("Archive") { if let message = model.selectedMessage { model.archive(message) } }
-                    .keyboardShortcut("a", modifiers: [.command, .shift]).disabled(!model.canMutateSelection)
-                Button("Move to Trash") { if let message = model.selectedMessage { model.trash(message) } }
-                    .keyboardShortcut(.delete, modifiers: .command).disabled(!model.canMutateSelection)
-                Button("Toggle Read / Unread") { if let message = model.selectedMessage { model.toggleRead(message) } }
-                    .keyboardShortcut("u", modifiers: [.command, .shift]).disabled(!model.canMutateSelection)
+                Button(model.selectedMessage?.isRead == true ? "Mark as Unread" : "Mark as Read",
+                       systemImage: model.selectedMessage?.isRead == true ? "envelope.badge" : "envelope.open") {
+                    if let message = model.selectedMessage { model.toggleRead(message) }
+                }
+                .keyboardShortcut("u", modifiers: [.command, .shift]).disabled(!model.canMutateSelection)
                 Divider()
-                Button("Undo Last Mail Action") { model.undo() }
+                Button("Archive", systemImage: "archivebox") { if let message = model.selectedMessage { model.archive(message) } }
+                    .keyboardShortcut("a", modifiers: [.command, .shift]).disabled(!model.canMutateSelection)
+                Button("Move to Trash", systemImage: "trash") { if let message = model.selectedMessage { model.trash(message) } }
+                    .keyboardShortcut(.delete, modifiers: .command).disabled(!model.canMutateSelection)
+                Divider()
+                Button("Undo Last Mail Action", systemImage: "arrow.uturn.backward") { model.undo() }
                     .keyboardShortcut("z", modifiers: [.command, .option]).disabled(!model.canUndo)
             }
             CommandGroup(after: .sidebar) {
-                Button("Today") { model.navigate(.today) }.keyboardShortcut("1")
-                Button("Inbox") { model.navigate(.folder(.inbox)) }.keyboardShortcut("2")
-                Button("Activity") { model.showingHistory = true }
+                Button("Today", systemImage: "sun.max") { model.navigate(.today) }.keyboardShortcut("1")
+                Button("Inbox", systemImage: "tray") { model.navigate(.folder(.inbox)) }.keyboardShortcut("2")
+                Button("Activity", systemImage: "clock.arrow.circlepath") { model.showingHistory = true }
             }
         }
         Settings { SettingsView().environment(model).tint(.floraAccent) }

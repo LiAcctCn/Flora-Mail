@@ -56,53 +56,41 @@ struct ReaderView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                messageHeader
-                Divider()
-                if model.embeddedAIEnabled {
-                    summarySection
-                    classificationSection
-                }
-                originalSection
-                if model.embeddedAIEnabled { PersonalContextView(message: currentMessage) }
-                if model.embeddedAIEnabled {
-                    actionSection
-                    replySection
-                    if !assistanceErrors.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(assistanceErrors, id: \.self) { error in
-                                Label(error, systemImage: "exclamationmark.circle")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            Button("Retry AI Assistance") { retryID = UUID() }
-                                .controlSize(.small)
-                                .disabled(isLoading)
-                        }
-                    }
-                }
-                if threadMessages.count > 1 || isRemote { threadSection }
-                Divider()
-                HStack(spacing: 12) {
-                    Button { model.compose(replyTo: currentMessage) } label: {
-                        Label("Reply", systemImage: "arrowshape.turn.up.left")
-                    }
-                    Button { model.compose(replyTo: currentMessage, replyAll: true) } label: {
-                        Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
-                    }
-                    Button { model.compose(replyTo: currentMessage, forward: true) } label: {
-                        Label("Forward", systemImage: "arrowshape.turn.up.right")
-                    }
-                    Spacer()
-                    Text(isRemote ? "Cached on this Mac · Mail actions require confirmation" : "Demo mailbox · Stored on this Mac")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+        GeometryReader { geometry in
+            let margin: CGFloat = geometry.size.width < 500 ? 16 : 32
+            let reader = ScrollView {
+                messageContent
+                    .floraControls(.regular)
+                    .frame(maxWidth: 680, alignment: .leading)
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: .infinity)
             }
-            .padding(28)
-            .frame(maxWidth: 850, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            let insetReader = reader.safeAreaInset(edge: .bottom, spacing: 0) {
+                replyBar(primary: .borderedProminent, secondary: .bordered)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(.bar)
+            }
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                reader.safeAreaBar(edge: .bottom, spacing: 0) {
+                    GlassEffectContainer(spacing: 6) {
+                        replyBar(primary: .glassProminent, secondary: .glass)
+                    }
+                    .tint(nil as Color?)
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, 10)
+                }
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+            } else {
+                insetReader
+            }
+            #else
+            insetReader
+            #endif
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color.floraSurface)
         .task(id: requestID) {
             let task = Task { await loadAssistance() }
             assistanceTask = task
@@ -122,149 +110,199 @@ struct ReaderView: View {
         .accessibilityIdentifier("messageReader")
     }
 
+    private var messageContent: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            messageHeader
+            if model.embeddedAIEnabled { summarySection }
+            else { Divider() }
+            originalSection
+            if model.embeddedAIEnabled {
+                Divider()
+                classificationSection
+                actionSection
+                replySection
+                if !assistanceErrors.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(assistanceErrors, id: \.self) { error in
+                            Label(error, systemImage: "exclamationmark.circle")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        Button("Retry AI Assistance") { retryID = UUID() }
+                            .disabled(isLoading)
+                    }
+                }
+                PersonalContextView(message: currentMessage)
+            }
+            if threadMessages.count > 1 || isRemote { threadSection }
+        }
+    }
+
+    private func replyBar(primary: some PrimitiveButtonStyle, secondary: some PrimitiveButtonStyle) -> some View {
+        let actions = HStack(spacing: 8) {
+            Button { model.compose(replyTo: currentMessage) } label: {
+                Label("Reply", systemImage: "arrowshape.turn.up.left")
+            }
+            .buttonStyle(primary)
+            .tint(.floraAction)
+            Button { model.compose(replyTo: currentMessage, replyAll: true) } label: {
+                Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
+            }
+            Button { model.compose(replyTo: currentMessage, forward: true) } label: {
+                Label("Forward", systemImage: "arrowshape.turn.up.right")
+            }
+        }
+        .buttonStyle(secondary)
+        return ViewThatFits(in: .horizontal) {
+            actions
+            actions.labelStyle(.titleOnly)
+        }
+        .floraBarControls()
+    }
+
+    private var accountStatus: String {
+        guard let account else { return "Unavailable" }
+        guard account.isRemote else { return "Demo · On this Mac" }
+        if account.status != .connected { return account.status.title }
+        return isReadOnly ? "Read-only" : "Changes require confirmation"
+    }
+
     private var messageHeader: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Label(account?.address.email ?? "Account unavailable", systemImage: isRemote ? "envelope" : "tray")
-                    .lineLimit(1).textSelection(.enabled)
-                Spacer(minLength: 8)
-                Label(isRemote ? (isReadOnly ? "Read-only account" : "Connected account") : "Demo account", systemImage: isRemote ? "envelope" : "externaldrive")
+            let mailbox = Label(account?.address.email ?? "Account unavailable", systemImage: "tray").textSelection(.enabled)
+            ViewThatFits(in: .horizontal) {
+                HStack { mailbox; Spacer(); if account != nil { Text(accountStatus) } }
+                VStack(alignment: .leading, spacing: 4) { mailbox; if account != nil { Text(accountStatus) } }
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.callout).foregroundStyle(.secondary)
             .accessibilityIdentifier("readerAccountIdentity")
-            Text(currentMessage.subject)
-                .font(.title2.weight(.semibold))
+            Text(currentMessage.displaySubject)
+                .font(.system(size: 22, weight: .semibold))
+                .lineSpacing(2)
                 .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
             HStack(alignment: .top, spacing: 12) {
-                Text(String(currentMessage.from.name.prefix(1)))
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(Color.floraAccent)
-                    .frame(width: 38, height: 38)
-                    .background(Color.floraAccent.opacity(0.1), in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(currentMessage.from.name).fontWeight(.semibold)
-                    Text(currentMessage.from.email).font(.caption).foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                    Text("To: " + currentMessage.to.map { $0.email }.joined(separator: ", "))
-                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                SenderAvatar(name: currentMessage.displaySender, size: 40)
+                VStack(alignment: .leading, spacing: 4) {
+                    let sender = Text(currentMessage.displaySender).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.primary)
+                    let date = Text(currentMessage.date, format: .dateTime.year().month(.abbreviated).day().hour().minute())
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline) { sender; Spacer(); date }
+                        VStack(alignment: .leading, spacing: 4) { sender; date }
+                    }
+                    if !currentMessage.from.email.isEmpty && currentMessage.from.email != currentMessage.displaySender {
+                        Text(currentMessage.from.email)
+                    }
+                    if !currentMessage.to.isEmpty {
+                        let recipients = currentMessage.to.map(\.email)
+                        Text(recipients.count == 1 && recipients.first == account?.address.email ? "To me" : "To: " + recipients.joined(separator: ", "))
+                    }
                     if !currentMessage.cc.isEmpty {
                         Text("Cc: " + currentMessage.cc.map(\.email).joined(separator: ", "))
-                            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    if !currentMessage.replyTo.isEmpty && currentMessage.replyTo.map(\.email) != [currentMessage.from.email] {
+                        Text("Reply-To: " + currentMessage.replyTo.map(\.email).joined(separator: ", "))
                     }
                 }
-                Spacer(minLength: 8)
-                Text(currentMessage.date, format: .dateTime.month(.abbreviated).day().hour().minute())
-                    .font(.caption).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(.secondary)
+                .textSelection(.enabled)
             }
             HStack(spacing: 8) {
                 categoryMenu
-                if currentMessage.isFlagged {
-                    Label("Flagged", systemImage: "flag.fill")
-                        .font(.caption).foregroundStyle(.orange)
-                }
                 Spacer()
-                Menu {
-                    Button(currentMessage.isRead ? "Mark as Unread" : "Mark as Read") {
-                        perform(.markRead(messageIDs: [message.id], isRead: !currentMessage.isRead),
-                                explanation: currentMessage.isRead ? "Marked message as unread." : "Marked message as read.")
-                    }
-                    Button(currentMessage.isFlagged ? "Remove Flag" : "Flag Message") {
-                        perform(.flag(messageIDs: [message.id], isFlagged: !currentMessage.isFlagged),
-                                explanation: currentMessage.isFlagged ? "Removed message flag." : "Flagged message.")
-                    }
-                    Divider()
-                    Button("Archive") {
-                        perform(.archive(messageIDs: [message.id]), explanation: "Archived “\(currentMessage.subject)”.")
-                    }
-                    .disabled(currentMessage.folder == .archive)
-                    Button("Move to Trash") {
-                        perform(.move(messageIDs: [message.id], folder: .trash), explanation: "Moved “\(currentMessage.subject)” to Trash.")
-                    }
-                    .disabled(currentMessage.folder == .trash)
-                    Button("Move to Inbox") {
-                        perform(.move(messageIDs: [message.id], folder: .inbox), explanation: "Moved “\(currentMessage.subject)” to Inbox.")
-                    }
-                    .disabled(currentMessage.folder == .inbox)
-                    if isRemote {
-                        Menu("Move to Folder") {
-                            ForEach(model.state.remoteFolders.filter { folder in
-                                folder.accountID == currentMessage.accountID &&
-                                !(account?.providerType == .gmail && (folder.role == .sent || folder.role == .drafts))
-                            }) { folder in
-                                Button(folder.name) { model.previewMove(currentMessage, to: folder) }
-                            }
-                        }
-                    }
-                } label: {
-                    Label("Message Actions", systemImage: "ellipsis.circle")
+                if currentMessage.isFlagged {
+                    Label("Flagged", systemImage: "flag.fill").labelStyle(.iconOnly)
+                        .foregroundStyle(.orange).help("Flagged")
                 }
-                .menuStyle(.borderlessButton)
+                Menu {
+                    MessageMenuActions(message: currentMessage)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 16, height: 16)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.bordered)
+                .menuIndicator(.hidden)
                 .fixedSize()
+                .accessibilityLabel("Message Actions")
                 .disabled(isReadOnly)
-                .help(isReadOnly ? "Enable mailbox actions in Accounts settings. Local categories remain available." : "Preview a message action")
+                .help(isReadOnly ? "Mailbox actions are unavailable. You can still change local categories." : "Message actions")
             }
+            .floraControls()
         }
     }
 
     private var categoryMenu: some View {
-        Menu {
-            Button("Uncategorized") {
-                perform(.classify(messageID: message.id, categoryID: nil), explanation: "Removed local category from “\(currentMessage.subject)”.")
-            }
-            Divider()
-            ForEach(model.state.categories) { category in
-                Button(category.name) {
-                    perform(.classify(messageID: message.id, categoryID: category.id), explanation: "Set local category to \(category.name) for “\(currentMessage.subject)”.")
+        let selected = model.state.categories.first { $0.id == currentMessage.categoryID }
+        return Menu {
+            Picker("Category", selection: Binding<UUID?>(
+                get: { currentMessage.categoryID },
+                set: { id in
+                    let name = model.state.categories.first { $0.id == id }?.name
+                    let note = name.map { "Set local category to \($0) for “\(currentMessage.subject)”." }
+                        ?? "Removed local category from “\(currentMessage.subject)”."
+                    model.perform(ProposedAction(type: .classify(messageID: message.id, categoryID: id), explanation: note))
+                }
+            )) {
+                Text("Uncategorized").tag(nil as UUID?)
+                ForEach(model.state.categories) { category in
+                    Text(category.name).tag(Optional(category.id))
                 }
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
         } label: {
-            Label(model.state.categories.first(where: { $0.id == currentMessage.categoryID })?.name ?? "Uncategorized", systemImage: "tag")
-                .font(.caption)
+            Label(selected?.name ?? "Uncategorized", systemImage: "tag")
+                .lineLimit(1)
+                .frame(minHeight: 16)
         }
-        .fixedSize()
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+        .frame(maxWidth: 200, alignment: .leading)
         .help("Change this message’s category on this Mac")
     }
 
     private var summarySection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("At a glance", systemImage: "text.alignleft")
-                    .font(.headline)
-                Spacer()
-                if let summary {
-                    Text("\(summary.provider) · Generated")
-                        .font(.caption2).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing)
-                }
-                else { Text(model.aiLabel).font(.caption2).foregroundStyle(.secondary) }
+            let heading = Label("At a glance", systemImage: "sparkles")
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.floraAccent)
+            let provider = Text(summary.map { "Generated by \($0.provider)" } ?? model.aiLabel)
+                .font(.callout).foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) { heading; Spacer(); provider }
+                VStack(alignment: .leading, spacing: 4) { heading; provider }
             }
             if isLoading {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text(loadingStage).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Cancel AI") { cancelAssistance() }.controlSize(.small)
+                    Button("Cancel AI") { cancelAssistance() }
                 }
                 .accessibilityIdentifier("aiProcessing")
             }
             if let summary {
-                Text(summary.headline).font(.body.weight(.medium)).textSelection(.enabled)
+                if !summary.headline.isEmpty && summary.headline != currentMessage.subject {
+                    Text(summary.headline).font(.body.weight(.medium)).textSelection(.enabled)
+                } else if summary.facts.isEmpty {
+                    Text("No key points found. Open the original email to read the message.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 ForEach(summary.facts) { fact in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Label(fact.text, systemImage: "smallcircle.filled.circle")
-                            .labelStyle(.titleAndIcon)
-                            .textSelection(.enabled)
-                        if showSources {
-                            Text("“\(fact.sourceQuote)”")
-                                .font(.callout).foregroundStyle(.secondary)
-                                .padding(.leading, 22).textSelection(.enabled)
-                            Button("View Source Email") {
-                                if fact.sourceMessageID != message.id { model.openMessage(fact.sourceMessageID) }
-                                showOriginal = true
+                    HStack(alignment: .top, spacing: 10) {
+                        Circle().fill(Color.floraAccent).frame(width: 5, height: 5).padding(.top, 6)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(fact.text).font(.system(size: 14)).lineSpacing(3).textSelection(.enabled)
+                            if showSources {
+                                Text("“\(fact.sourceQuote)”")
+                                    .font(.callout).foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                Button("View Source Email") {
+                                    if fact.sourceMessageID != message.id { model.openMessage(fact.sourceMessageID) }
+                                    showOriginal = true
+                                }
+                                .buttonStyle(.link).font(.callout)
                             }
-                            .buttonStyle(.link).font(.caption).padding(.leading, 22)
                         }
                     }
                 }
@@ -272,32 +310,31 @@ struct ReaderView: View {
                     Button(showSources ? "Hide Supporting Quotes" : "Show Supporting Quotes") {
                         showSources.toggle()
                     }
-                    .buttonStyle(.link).font(.caption)
+                    .buttonStyle(.plain).font(.callout.weight(.medium)).foregroundStyle(Color.floraAccent)
                 }
             } else if let summaryError {
                 Label(summaryUnavailable ? "Local AI Unavailable" : "Summary unavailable", systemImage: "exclamationmark.circle")
                     .foregroundStyle(.secondary)
                 Text(summaryError).font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    Button("Retry Summary") { retryID = UUID() }.controlSize(.small)
+                    Button("Retry Summary") { retryID = UUID() }
                         .disabled(isLoading)
                     if model.state.preferences.aiMode == .local {
-                        SettingsLink { Text("Configure Local AI") }.controlSize(.small)
+                        SettingsLink { Text("Configure Local AI") }
                     }
                 }
             }
             if wasCancelled {
                 HStack {
-                    Text("AI request cancelled. Your original email is available.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text("AI request cancelled.").font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Retry AI") { retryID = UUID() }.controlSize(.small)
+                    Button("Retry AI") { retryID = UUID() }
                 }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.floraAccent.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.floraTint, in: FloraUI.panelShape)
         .accessibilityIdentifier("aiSummary")
     }
 
@@ -309,8 +346,7 @@ struct ReaderView: View {
            !ignoredClassification {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label("Suggested category: \(category.name)", systemImage: "tag")
-                        .font(.subheadline.weight(.medium))
+                    Label("Suggested category · \(category.name)", systemImage: "tag").font(.headline)
                     Spacer()
                     if currentMessage.categoryID == category.id {
                         Label("Accepted", systemImage: "checkmark.circle.fill")
@@ -319,29 +355,34 @@ struct ReaderView: View {
                 }
                 Text(suggestion.explanation).font(.callout).foregroundStyle(.secondary)
                 if let learned = model.learnedCategory(for: currentMessage), learned.classification.id == suggestion.id {
-                    Text("Based on \(learned.supportCount) confirmed choices in this account").font(.caption).foregroundStyle(.secondary)
                     DisclosureGroup("Supporting choices") {
                         ForEach(learned.supportingMessageIDs, id: \.self) { id in
                             if let source = model.state.messages.first(where: { $0.id == id }) {
-                                Button(source.subject) { model.openMessage(id) }.buttonStyle(.link).font(.caption)
+                                Button(source.displaySubject) { model.openMessage(id) }.buttonStyle(.link).font(.callout)
                             }
                         }
                     }.font(.caption)
                 } else {
-                    Text("\(model.state.preferences.aiMode == .local ? "Model" : "Demo") confidence: \(suggestion.confidence, format: .percent.precision(.fractionLength(0)))")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .help("The model’s own estimate; this is a suggestion for your review.")
+                    Text("\(model.state.preferences.aiMode == .local ? "Model" : "Demo") confidence \(suggestion.confidence, format: .percent.precision(.fractionLength(0)))")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .help("An estimate for your review. It may be inaccurate.")
                 }
-                HStack(spacing: 10) {
-                    if currentMessage.categoryID != category.id {
+                if currentMessage.categoryID != category.id {
+                    HStack(spacing: 12) {
                         Button("Accept \(category.name)") { _ = model.acceptClassification(suggestion) }
+                            .lineLimit(1)
+                            .help("Assign this category on this Mac only.")
                             .accessibilityIdentifier("acceptClassification")
                             .disabled(!model.canAcceptAISuggestions)
                         Button("Ignore") { ignoredClassification = true; model.recordResearch(.aiRejected) }
-                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .buttonStyle(.plain).foregroundStyle(.secondary).fixedSize()
                     }
-                    Text(model.canAcceptAISuggestions ? "Local category only · Server folders unchanged" : "Level 1 previews only · Change assistance level to accept AI suggestions")
-                        .font(.caption).foregroundStyle(.secondary)
+                    if !model.canAcceptAISuggestions {
+                        Text("Level 1 allows previews only. Change the assistance level to accept suggestions.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else if model.state.preferences.aiMode == .local && model.learnedCategory(for: currentMessage)?.classification.id != suggestion.id {
+                        Text("Categories apply only on this Mac.").font(.callout).foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -349,21 +390,28 @@ struct ReaderView: View {
 
     private var originalSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            if model.embeddedAIEnabled {
                 Button {
                     originalVisibilityWasChosen = true
                     showOriginal.toggle()
                     if showOriginal { model.recordResearch(.originalShown) }
                 } label: {
-                    Label(showOriginal || !model.embeddedAIEnabled ? "Original Email" : "Show Original Email",
-                          systemImage: showOriginal || !model.embeddedAIEnabled ? "chevron.down" : "chevron.right")
-                        .font(.headline)
+                    HStack(spacing: 8) {
+                        Label(showOriginal ? "Hide Original Email" : "Show Original Email",
+                              systemImage: showOriginal ? "chevron.down" : "chevron.right")
+                            .font(.headline)
+                        Spacer()
+                        if !showOriginal && !currentMessage.attachments.isEmpty {
+                            Label("\(currentMessage.attachments.count)", systemImage: "paperclip")
+                                .font(.callout).foregroundStyle(.secondary)
+                                .accessibilityLabel("Attachments")
+                                .accessibilityValue("\(currentMessage.attachments.count)")
+                        }
+                    }
+                    .frame(minHeight: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(!model.embeddedAIEnabled)
                 .accessibilityIdentifier("showOriginalEmail")
-                Spacer()
-                Text(currentMessage.htmlBody == nil ? "Original content" : "Safe text from original HTML").font(.caption).foregroundStyle(.secondary)
             }
             if showOriginal || !model.embeddedAIEnabled {
                 ForEach(currentMessage.contentWarnings, id: \.self) { warning in
@@ -377,18 +425,18 @@ struct ReaderView: View {
                             return (cid, image)
                         }, uniquingKeysWith: { first, _ in first })
                         SafeHTMLView(html: html, inlineImages: inline).frame(minHeight: 300, idealHeight: 450, maxHeight: 600)
-                        Text("Scripts, links and remote resources are blocked. Download an inline image and select Preview Image to include it.").font(.caption).foregroundStyle(.secondary)
+                        Text("Scripts, links and remote content are blocked. To show an inline image, download it and choose Preview Image.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Text("Plain text").font(.headline)
                     }
                 }
-                Text(currentMessage.body)
-                    .font(.body)
+                Text(currentMessage.body.isEmpty ? "No plain text available." : currentMessage.body)
+                    .font(.system(size: 15))
                     .lineSpacing(5)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("originalMessageBody")
                 if let html = currentMessage.htmlBody {
-                    Text("The plain-text original stays available. Scripts and remote images are blocked in formatted HTML.")
-                        .font(.caption).foregroundStyle(.secondary)
                     DisclosureGroup("Show HTML Source") {
                         // Text renders markup literally; this disclosure never
                         // creates a browser or interprets email HTML.
@@ -408,21 +456,20 @@ struct ReaderView: View {
 
     private var attachmentSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Attachments").font(.subheadline.weight(.medium))
+            Text("Attachments").font(.headline)
             ForEach(currentMessage.attachments) { attachment in
                 attachmentRow(attachment)
             }
             if !isRemote {
-                Text("Demo attachment metadata; files are not included.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Files aren’t included in the demo.").font(.callout).foregroundStyle(.secondary)
             } else {
-                Text("Attachments download only when requested and remain in Flora’s local storage.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Attachments stay on this Mac after you download them.")
+                    .font(.callout).foregroundStyle(.secondary)
                 if !canDownloadAttachments {
                     HStack {
                         Text("Reconnect this account to download attachments.")
                             .font(.caption).foregroundStyle(.secondary)
-                        SettingsLink { Text("Accounts Settings") }.controlSize(.small)
+                        SettingsLink { Text("Accounts Settings") }
                     }
                 }
             }
@@ -439,7 +486,8 @@ struct ReaderView: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "paperclip").foregroundStyle(.secondary).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(attachment.name).font(.callout).textSelection(.enabled)
+                    Text(attachment.name.isEmpty ? "Unnamed attachment" : attachment.name)
+                        .font(.body.weight(.medium)).textSelection(.enabled)
                     Text(attachment.mimeType + " · " + ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) + (attachment.isInline ? " · Inline" : ""))
                         .font(.caption).foregroundStyle(.secondary)
                     if isRemote {
@@ -447,29 +495,29 @@ struct ReaderView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 8)
-                if isRemote {
+            }
+            if isRemote {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 126), alignment: .leading)], alignment: .leading, spacing: 6) {
                     if downloading {
-                        ProgressView().controlSize(.small)
-                        Button("Cancel") { model.accountController.cancelDownload(attachment.id) }
-                            .controlSize(.small)
-                            .accessibilityLabel("Cancel download of \(attachment.name)")
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Button("Cancel") { model.accountController.cancelDownload(attachment.id) }
+                                .accessibilityLabel("Cancel download of \(attachment.name)")
+                        }
                     } else {
                         if downloaded {
                             if attachment.mimeType.lowercased().hasPrefix("image/") {
-                                Button("Preview Image") { Task { await model.accountController.previewImage(attachment) } }.controlSize(.small)
+                                Button("Preview Image") { Task { await model.accountController.previewImage(attachment) } }
                             }
                             Button("Show in Finder") {
                                 Task { await model.accountController.reveal(attachment) }
                             }
-                            .controlSize(.small)
                             .accessibilityLabel("Show \(attachment.name) in Finder")
                         }
                         if !downloaded || error != nil {
                             Button(error == nil ? "Download" : "Retry Download") {
                                 model.accountController.download(attachment, message: currentMessage)
                             }
-                            .controlSize(.small)
                             .disabled(!canDownloadAttachments || model.accountController.connecting)
                             .accessibilityLabel("Download \(attachment.name)")
                         }
@@ -499,15 +547,17 @@ struct ReaderView: View {
                 }
                 ForEach(actionItems) { item in
                     VStack(alignment: .leading, spacing: 5) {
-                        Label(item.title, systemImage: "checklist")
-                        if !item.sourceQuote.isEmpty {
-                            Text("Source: “\(item.sourceQuote)”")
-                                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        if !item.sourceQuote.isEmpty && item.title == item.sourceQuote {
+                            Label("“\(item.sourceQuote)”", systemImage: "quote.opening").textSelection(.enabled)
+                        } else {
+                            Label(item.title, systemImage: "checklist").textSelection(.enabled)
+                            if !item.sourceQuote.isEmpty {
+                                Text("“\(item.sourceQuote)”")
+                                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                            }
                         }
                     }
                 }
-                Button("Draft a Reply") { model.compose(replyTo: currentMessage) }
-                    .controlSize(.small)
             }
         }
     }
@@ -521,21 +571,20 @@ struct ReaderView: View {
                     Spacer()
                     generatedLabel
                 }
-                Text("Choose an idea to review and edit in the composer.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(model.canAcceptAISuggestions ? "Choose a reply to edit before sending." : "Level 1 allows previews only.")
+                    .font(.callout).foregroundStyle(.secondary)
                 ForEach(suggestedReplies.prefix(3)) { reply in
                     Button {
                         model.compose(replyTo: currentMessage, suggestedText: reply.text)
                     } label: {
                         HStack(alignment: .top) {
-                            Text(reply.text).multilineTextAlignment(.leading)
+                            Text(reply.text).multilineTextAlignment(.leading).lineSpacing(2)
                             Spacer(minLength: 12)
                             Image(systemName: "square.and.pencil").accessibilityHidden(true)
-                        }
+                        }.frame(minHeight: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.floraAccent)
-                    .padding(.vertical, 5)
                     .help("Open this suggestion in the composer")
                     .disabled(!model.canAcceptAISuggestions)
                 }
@@ -544,29 +593,37 @@ struct ReaderView: View {
     }
 
     private var threadSection: some View {
-        DisclosureGroup("\(isRemote ? "Cached conversation" : "Conversation") · \(threadMessages.count) messages") {
+        let messages = threadMessages
+        let count = messages.count == 1 ? "1 message" : "\(messages.count) messages"
+        return DisclosureGroup("\(isRemote ? "Cached conversation" : "Conversation") · \(count)") {
             VStack(alignment: .leading, spacing: 8) {
                 if isRemote {
-                    HStack {
+                    VStack(alignment: .leading, spacing: 6) {
                         if model.accountController.loadingThreads.contains(currentMessage.id) {
-                            ProgressView().controlSize(.small)
-                            Button("Cancel") { model.accountController.cancelConversation(currentMessage.id) }
+                            HStack {
+                                ProgressView().controlSize(.small)
+                                Button("Cancel") { model.accountController.cancelConversation(currentMessage.id) }
+                            }
                         } else {
                             Button("Load Full Conversation") { model.accountController.loadConversation(currentMessage) }.disabled(!canDownloadAttachments)
                         }
-                        Text("Up to 500 messages; cached messages stay available offline.").font(.caption).foregroundStyle(.secondary)
+                        Text("Load up to 500 messages for offline reading.").font(.callout).foregroundStyle(.secondary)
                     }
                     if let error = model.accountController.threadErrors[currentMessage.id] { Text(error).font(.caption).foregroundStyle(.secondary) }
                 }
-                ForEach(threadMessages) { related in
+                ForEach(messages) { related in
                     Button { model.openMessage(related.id) } label: {
                         HStack {
-                            Text(related.from.name).fontWeight(related.id == message.id ? .semibold : .regular)
-                            Text(related.subject).lineLimit(1)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(related.displaySender)
+                                    .fontWeight(related.id == message.id ? .semibold : .regular).lineLimit(1)
+                                Text(related.displaySubject)
+                                    .foregroundStyle(.secondary).lineLimit(1)
+                            }
                             Spacer()
-                            Text(related.date, format: .dateTime.month(.abbreviated).day()).foregroundStyle(.secondary)
+                            MessageTime(date: related.date)
                         }
-                        .font(.callout)
+                        .font(.callout).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(related.id == message.id)
@@ -578,17 +635,8 @@ struct ReaderView: View {
     }
 
     private var generatedLabel: some View {
-        Text("\(model.aiLabel) · Generated")
-            .font(.caption2).foregroundStyle(.secondary)
-    }
-
-    private func perform(_ type: ActionType, explanation: String) {
-        if model.perform(ProposedAction(type: type, explanation: explanation)) {
-            switch type {
-            case .archive, .move: model.selectedMessageID = nil
-            default: break
-            }
-        }
+        Text("Generated by \(model.aiLabel)")
+            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
     }
 
     private func loadAssistance() async {

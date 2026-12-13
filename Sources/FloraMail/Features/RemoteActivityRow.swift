@@ -26,26 +26,31 @@ struct RemoteActivityRow: View {
                     Button("Preview Undo") {
                         do { undoPreview = try model.accountController.proposeUndo(recordID: record.id) }
                         catch { self.error = error.localizedDescription }
-                    }.controlSize(.small)
+                    }
                 }
                 if record.status == .outcomeUnknown {
-                    Button("Review Outcome…") { resolving = true }.controlSize(.small)
+                    Button("Review Outcome…") { resolving = true }
                 }
-            }
+            }.floraControls(.regular)
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
         }.padding(.vertical, 7)
         .sheet(item: $undoPreview) { proposal in RemoteActionPreview(proposal: proposal).environment(model) }
         .sheet(isPresented: $resolving) {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Check the account before continuing").font(.title3.weight(.semibold))
-                Text("Flora lost confirmation of this operation. Check the message, Drafts or Sent in the provider’s app or website. Do not retry a send until you have verified that it was not delivered.")
-                Text(record.proposal.explanation).font(.callout)
-                Text("Your choice records a manual resolution. It does not contact the mail service or reverse an action.").font(.caption).foregroundStyle(.secondary)
+                FloraSheetHeader("Check the account before continuing", systemImage: "clock.arrow.circlepath")
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Flora lost confirmation of this operation. Check the message, Drafts or Sent in the provider’s app or website. Do not retry a send until you have verified that it was not delivered.")
+                        Text(record.proposal.explanation).font(.callout)
+                        Text("Your choice records a manual resolution. It does not contact the mail service or reverse an action.").font(.caption).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Button("I checked: the action was applied") { resolve(.confirmedApplied) }
                 Button("I checked: the action was not applied") { resolve(.confirmedNotApplied) }
                 Button("Keep unresolved") { resolving = false }.keyboardShortcut(.cancelAction)
                 if let error { Text(error).font(.caption).foregroundStyle(.red) }
-            }.padding(24).frame(width: 530)
+            }.padding(FloraUI.sheetPadding).floraControls()
+                .frame(minWidth: 360, idealWidth: 530, maxWidth: 720, minHeight: 380, idealHeight: 440, maxHeight: .infinity)
         }
     }
     private func resolve(_ resolution: RemoteOutcomeResolution) {

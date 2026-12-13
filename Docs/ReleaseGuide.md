@@ -1,6 +1,8 @@
-# Flora Mail 0.2.0 — first testable release
+# Flora Mail 0.3.0 — Preview
 
-This is a preview release for manual checkout, not a production-verified mail client. Gmail, Microsoft and iCloud adapters are implemented and fixture-tested; live sign-in, synchronization and mailbox actions still require verification with accounts you control.
+This preview adds an adaptive mail layout, consistent message menus and a new app icon. On macOS 26 and later, the sidebar and action bars use native Liquid Glass. Earlier systems use standard macOS materials and buttons.
+
+Start with the fictional mailbox. The test suite covers Gmail, Microsoft and iCloud adapters with simulated accounts. Live sign-in, synchronization and mailbox actions still need verification.
 
 ## Open the application
 
@@ -8,7 +10,7 @@ This is a preview release for manual checkout, not a production-verified mail cl
 2. If using the DMG, eject it after copying. Open the installed **Flora Mail.app**.
 3. Start with **Demo Mode**. The fictional mailbox needs no credentials, model or network connection. A fresh installation uses **Flora Hybrid**, **Level 2 · Suggestions**, **Demo AI**, and research recording **Off**.
 
-The packaged build is for Apple Silicon and requires macOS 14 or later. It was tested on macOS 26.6 with Swift 6.3.3. It is locally ad hoc signed, without Developer ID signing or notarization; macOS may block a downloaded copy. Do not disable system security. A trusted local development build is available from the source while Developer ID distribution remains unavailable. Intel and macOS 14 runtime behavior have not been verified.
+The packaged build requires **Apple Silicon and macOS 14 or later**. Testing used macOS 27.2, Xcode 27.2 and Swift 6.4.2. The app has a local ad hoc signature and lacks Developer ID signing and Apple notarization. macOS may block a downloaded copy. Keep system security enabled. The repository README includes instructions for building from source.
 
 Normal mail operation uses the native interface and does not require Terminal commands. Building from source and setting up an optional model runtime are separate development/setup tasks.
 
@@ -24,7 +26,7 @@ To test real actions, explicitly enable mailbox changes and sending for the cont
 
 ## Local intelligence
 
-Demo AI is deterministic demonstration logic and is labeled accordingly. **Settings → Local AI** can connect to an already installed Ollama 0.34.0+ runtime and an on-device model; this release was exercised with **gemma3:4b**. **Test Connection** sends no email content. Select **Local AI** to use inference, or **Off** to continue with normal mail controls.
+Demo AI uses deterministic examples. **Settings → Local AI** can connect to an already installed Ollama 0.34.0+ runtime and an on-device model. **Test Connection** sends no email content. Select **Local AI** to use inference, or **Off** to continue with normal mail controls.
 
 Summaries, categories, extracted actions, smart replies, writing previews, query expansion and source-linked assistant answers use bounded task-specific context. There is no cloud fallback. Model output can be wrong or rejected by validation; original mail and draft text remain available. Accept writing previews explicitly with Replace/Insert. Category acceptance stays local. Semantic search uses local query expansion and ranking, not an embedding index.
 
@@ -42,4 +44,4 @@ Existing mail, categories, saved drafts and preferences are preserved on upgrade
 
 The prototype uses bounded atomic JSON storage rather than a high-volume encrypted mail database. Outgoing attachments are limited to 2 MiB each / 8 MiB total. Formatted HTML blocks scripts, navigation and remote tracking; encrypted mail and universal layout fidelity are not supported. Calendar/Contacts permission behavior, Intel, macOS 14, full accessibility coverage and live provider behavior still need manual verification.
 
-The current phase gates and exact verification limits are in **Docs/RoadmapProgress.md**. This release concludes the implementation iteration; the next step is controlled manual account checkout, not further autonomous feature development.
+See **Docs/ReleaseNotes-0.3.0.md** in the repository for the changes and verification details for this preview.

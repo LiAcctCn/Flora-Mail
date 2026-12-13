@@ -11,20 +11,17 @@ struct AutomationView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Label("Automation", systemImage: "checklist").font(.title2.weight(.semibold))
-                Spacer()
-                Button("Done") { controller.dismissPreview(); dismiss() }.disabled(controller.isRunning).keyboardShortcut(.cancelAction)
-            }
+            FloraSheetHeader("Automation", systemImage: "checklist", doneDisabled: controller.isRunning, onDone: {
+                controller.dismissPreview()
+                dismiss()
+            })
             Text("Level \(model.state.preferences.automationLevel.rawValue) · \(model.state.preferences.automationLevel.title) · \(model.intelligenceScopeLabel)").font(.callout)
-            Text("Rules run only when you choose Run Now. Opening Flora or synchronizing mail does not run them. Each scope names one account, sender, age, action and batch limit. Sending and deletion are excluded.")
-                .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("New Rule") {
                     editing = AutomationRule(name: "Inbox rule", senderEmail: "", olderThanDays: 30, enabled: true,
                                              accountID: model.accountScopeID ?? model.displayedAccounts.first?.id,
                                              expiresAt: Date().addingTimeInterval(7 * 86_400))
-                }.disabled(model.state.preferences.automationLevel < .rules || model.displayedAccounts.isEmpty || controller.isRunning)
+                }.floraPrimaryAction().disabled(model.state.preferences.automationLevel < .rules || model.displayedAccounts.isEmpty || controller.isRunning)
                 if model.state.preferences.automationLevel < .rules {
                     Text("Choose Level 3 or 4 in Settings to authorize a scope.").font(.caption).foregroundStyle(.secondary)
                 }
@@ -38,6 +35,8 @@ struct AutomationView: View {
             if let status = controller.statusMessage { Text(status).font(.caption).foregroundStyle(.secondary) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    Text("Rules run only when you choose Run Now. Opening Flora or synchronizing mail does not run them. Each scope names one account, sender, age, action and batch limit. Sending and deletion are excluded.")
+                        .font(.caption).foregroundStyle(.secondary)
                     if let preview = controller.preview {
                         previewSection(preview)
                     }
@@ -53,12 +52,12 @@ struct AutomationView: View {
                             }
                             Text(scopeDescription(rule)).font(.callout)
                             if let expiry = rule.expiresAt { Text("Expires \(expiry.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary) }
-                            HStack {
-                                Button("Preview Matches") { controller.preview(rule: rule) }.disabled(!rule.enabled || controller.isRunning)
-                                Button("Edit & Reauthorize") { editing = rule }.disabled(controller.isRunning || model.state.preferences.automationLevel < .rules)
-                                if rule.enabled { Button("Revoke") { controller.revokeRule(id: rule.id) } }
-                            }.controlSize(.small)
-                        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+                            ViewThatFits(in: .horizontal) {
+                                HStack { ruleActions(rule) }
+                                VStack(alignment: .leading) { ruleActions(rule) }
+                            }
+                        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.quaternary.opacity(0.25), in: FloraUI.panelShape)
                     }
                     let grants = controller.grants.filter { accountIDs.contains($0.accountID) }
                     if !grants.isEmpty {
@@ -69,7 +68,7 @@ struct AutomationView: View {
                                         Text("\(grant.messageIDs.count) messages · \(grant.isRevoked ? "Revoked" : grant.isConsumed ? "Consumed" : grant.expiresAt <= Date() ? "Expired" : "Ready") · Expires \(grant.expiresAt.formatted(date: .abbreviated, time: .shortened))")
                                             .font(.caption)
                                         Spacer()
-                                        if !grant.isRevoked { Button("Revoke") { controller.revokeDelegation(id: grant.id) }.controlSize(.small) }
+                                        if !grant.isRevoked { Button("Revoke") { controller.revokeDelegation(id: grant.id) } }
                                     }
                                 }
                             }.padding(.top, 8)
@@ -90,11 +89,19 @@ struct AutomationView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }.padding(24).frame(width: 720, height: 650)
+            }.floraControls(.regular)
+        }.padding(FloraUI.sheetPadding).floraControls()
+            .frame(minWidth: 360, idealWidth: 720, maxWidth: 840, minHeight: 380, idealHeight: 650, maxHeight: .infinity)
             .interactiveDismissDisabled(controller.isRunning)
             .sheet(item: $editing) { rule in AutomationRuleEditor(rule: rule).environment(model) }
             .onDisappear { controller.dismissPreview() }
+    }
+
+    @ViewBuilder
+    private func ruleActions(_ rule: AutomationRule) -> some View {
+        Button("Preview Matches") { controller.preview(rule: rule) }.disabled(!rule.enabled || controller.isRunning)
+        Button("Edit & Reauthorize") { editing = rule }.disabled(controller.isRunning || model.state.preferences.automationLevel < .rules)
+        if rule.enabled { Button("Revoke") { controller.revokeRule(id: rule.id) } }
     }
 
     private func previewSection(_ preview: AutomationPreview) -> some View {
@@ -124,11 +131,11 @@ struct AutomationView: View {
             }
             HStack {
                 Button("Run Now") { Task { await controller.runPreview() } }
-                    .buttonStyle(.borderedProminent)
+                    .floraPrimaryAction()
                     .disabled(controller.isRunning || preview.messageIDs.isEmpty || model.state.preferences.automationLevel < .rules || (preview.rule.delegationOnly && model.state.preferences.automationLevel < .delegated) || (model.state.preferences.automationLevel == .delegated && controller.activeGrant == nil))
                 Button("Cancel Preview") { controller.dismissPreview() }.disabled(controller.isRunning)
             }
-        }.padding(16).background(Color.floraAccent.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+        }.padding(16).background(Color.floraTint, in: FloraUI.panelShape)
     }
     private func scopeDescription(_ rule: AutomationRule) -> String {
         let account = model.state.accounts.first { $0.id == rule.accountID }?.address.email ?? "Account unavailable"
@@ -156,7 +163,7 @@ private struct AutomationRuleEditor: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Review automation scope").font(.title2.weight(.semibold))
+            FloraSheetHeader("Review automation scope", systemImage: "checklist")
             Form {
                 TextField("Name", text: $name)
                 Picker("Account", selection: $accountID) {
@@ -168,7 +175,7 @@ private struct AutomationRuleEditor: View {
                 Stepper("Older than \(days) days", value: $days, in: 1...3_650)
                 Stepper("At most \(maximum) messages per run", value: $maximum, in: 1...(model.state.preferences.automationLevel == .delegated ? 10 : 50))
                 DatePicker("Authorization expires", selection: $expiry)
-            }
+            }.formStyle(.grouped).floraControls(.regular)
             Text(model.state.preferences.automationLevel == .delegated ? "This saves a delegation-only scope. Each run requires a new approval for the exact matched messages. Lowering the assistance level cannot make this scope reusable. No action runs until you review matches, authorize one run and choose Run Now." : "Saving explicitly authorizes this reusable scope until expiry. Each Run Now applies only a reviewed batch within these limits. Editing the scope invalidates previous authorizations. No action runs when you save.")
                 .font(.caption).foregroundStyle(.secondary)
             if let error = model.automationController.errorMessage { Text(error).font(.caption).foregroundStyle(.secondary) }
@@ -183,9 +190,10 @@ private struct AutomationRuleEditor: View {
                     candidate.delegationOnly = model.state.preferences.automationLevel == .delegated
                     model.automationController.saveRule(candidate, confirmed: true)
                     if model.automationController.errorMessage == nil { dismiss() }
-                }.buttonStyle(.borderedProminent).disabled(accountID == nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sender.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.floraPrimaryAction().disabled(accountID == nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sender.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).frame(width: 580)
+        }.padding(FloraUI.sheetPadding).floraControls()
+            .frame(minWidth: 420, idealWidth: 580, maxWidth: 720, minHeight: 420, idealHeight: 590, maxHeight: .infinity)
             .onAppear { if model.state.preferences.automationLevel == .delegated { maximum = min(maximum, 10) } }
     }
 }

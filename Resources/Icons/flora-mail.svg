@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Flora Mail</title>
+  <defs>
+    <linearGradient id="pine" x2="0.65" y2="1">
+      <stop stop-color="#16806d"/>
+      <stop offset="1" stop-color="#084b43"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#pine)"/>
+  <path fill="#a5ddc5" d="M13 14q17 0 18 18Q16 30 13 14"/>
+  <path fill="#fffef6" d="M33 32Q33 12 52 11 50 29 33 32ZM10 23l19 13q3 2 6 0l19-13v21q0 6-6 6H16q-6 0-6-6Z"/>
+</svg>

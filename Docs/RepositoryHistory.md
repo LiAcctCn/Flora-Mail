@@ -23,8 +23,8 @@ Preserved tag identities:
 | `v0.1.0` | `199965aa357df2d9c9bc4401db2c2239b0cdbc35` | `1493956355aaba2f9008feb20a2bbbc7d7ccb2e4` |
 | `v0.2.0` | `bd4c48a671641a0d36984f553b9e2d6f885be9c0` | `ae3054d8912f74885f84473d059719f592238a0a` |
 
-These published milestones are unchanged. Current resource and cleanup changes
-remain development commits after the v0.2.0 preview.
+These published milestones are unchanged. The [v0.3.0 preview](ReleaseNotes-0.3.0.md)
+includes the subsequent app, resource and packaging changes.
 
 ## Website separation
 
@@ -54,8 +54,7 @@ non-Beta projects. Stable bundle, Keychain and application-support identifiers
 are retained so existing user data remains associated with the application.
 No native source rollback or restoration from a reference copy was necessary.
 
-The active icon is the unchanged Main ICNS from the supplied
-`Flora-Mail-macOS-Icons.zip`, integrated in `6189fdb`. See
-[the resource provenance](../Resources/README.md) for its exact source and hashes.
-No website favicon or older workspace icon is used. Both build configurations
+The original Main icon from `Flora-Mail-macOS-Icons.zip` was integrated in
+`6189fdb`. The app now uses the envelope and two leaves on a green background described in
+[the resource notes](../Resources/README.md). Both build configurations
 and release packaging resolve the icon entirely inside this repository.

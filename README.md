@@ -6,7 +6,7 @@ This **Flora Mail - Beta** repository contains the macOS application. The portfo
 
 ## Launch
 
-The packaged preview opens directly in Finder; see the [release guide](Docs/ReleaseGuide.md) for first use and signing limits. Building from source requires macOS 14 or later and Xcode with a Swift 6 toolchain. Demo mode needs no accounts, API keys, Internet connection, model installation, or third-party Swift packages. Local AI optionally connects to an installed local Ollama runtime.
+Download the [v0.3.0 preview](https://github.com/LiAcctCn/Flora-Mail/releases/tag/v0.3.0) for Apple Silicon Macs running macOS 14 or later. See the [release guide](Docs/ReleaseGuide.md) for installation and signing limits. Building from source requires macOS 14 or later and Xcode with a Swift 6 toolchain. Demo mode needs no accounts, API keys, Internet connection, model installation, or third-party Swift packages. Local AI optionally connects to an installed local Ollama runtime.
 
 From this project folder:
 
@@ -116,7 +116,9 @@ Unsaved composer edits have a separate, debounced `composer-recovery.json` copy.
 ./Scripts/test.sh
 ```
 
-Verified on Apple Silicon, macOS 26, Xcode 26.6 / Swift 6.3.3:
+The [v0.3.0 verification notes](Docs/ReleaseNotes-0.3.0.md) cover the current preview on Apple Silicon with macOS 27.2, Xcode 27.2 and Swift 6.4.2.
+
+Earlier verification used Apple Silicon, macOS 26, Xcode 26.6 and Swift 6.3.3.
 
 - Debug application and release `.app` builds succeed.
 - The test suite covers permissions, state transitions, persistence/restarts, account isolation, OAuth, sync recovery, MIME/HTML, outgoing MIME, duplicate-send protection, scoped automation, research privacy, AI context, cache boundaries, cancellation and draft recovery. Tests use fictional transports and do not need account credentials or a running model. Optional native checks exercise OAuth callbacks, WebKit isolation and SMTP TLS against loopback fixtures. Current phase counts and limits are recorded in [roadmap verification](Docs/RoadmapProgress.md).
@@ -138,7 +140,7 @@ swift run FloraLocalAICheck --synchronized-fixture
 
 This is a live integration check, separate from the hermetic test suite. It requires the configured loopback Ollama service and never downloads a model. Results and confidence are generated predictions; exact quote validation confirms provenance, not the semantic truth of every paraphrase.
 
-Automated XCUITest coverage, Intel hardware, macOS 14 runtime, comprehensive VoiceOver operation and credential-dependent live mail service integration remain unverified. The deployment minimum is macOS 14; actual runtime testing was on macOS 26. The draft-aware Quit flow uses a SwiftUI API available in macOS 15.4 and later. On earlier systems, save or close the composer before quitting. Force-quitting can lose edits newer than the last successful recovery write.
+Automated XCUITest coverage, Intel hardware, macOS 14 runtime, comprehensive VoiceOver operation and credential-dependent live mail service integration remain unverified. The draft-aware Quit flow uses a SwiftUI API available in macOS 15.4 and later. On earlier systems, save or close the composer before quitting. Force-quitting can lose edits newer than the last successful recovery write.
 
 Current phase gates and verification limits are recorded in [roadmap verification](Docs/RoadmapProgress.md). The earlier read-only milestone is preserved in [historical verification notes](Docs/Verification.md).
 
